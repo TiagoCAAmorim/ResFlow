@@ -39,9 +39,17 @@ def read_rollout_npz(path, days=None, keys_extra=()) -> Rollout:
     memory; with ``days=None`` the maps are not read (permeability and wells only)."""
     z = np.load(path, allow_pickle=True)
     ijk = z["ijk"]
-    out = dict(ijk=ijk, kx=np.asarray(z["stat"][:, 3], dtype=float), var_names=[str(v) for v in z["var_names"]],
-               marker_ij=np.asarray(z["well_marker_ij"], dtype=float), marker_type=np.asarray(z["well_marker_type"]),
-               marker_name=np.asarray(z["well_marker_name"]))
+    out = dict(ijk=ijk, kx=np.asarray(z["stat"][:, 3], dtype=float), var_names=[str(v) for v in z["var_names"]])
+    if "well_marker_ij" in z.files:
+        out.update(marker_ij=np.asarray(z["well_marker_ij"], dtype=float), marker_type=np.asarray(z["well_marker_type"]),
+                   marker_name=np.asarray(z["well_marker_name"]))
+    else:   # older files without markers: well positions from the connection cells (one cell per well in 2D)
+        ij, types, names = [], [], []
+        for wtype, short, con, wid in (("producer", "P", "conp_index", "wellp_index"),
+                                       ("water_injector", "WI", "conw_index", "wellw_index")):
+            for w in np.unique(z[wid]):
+                ij.append(ijk[z[con][z[wid] == w], :2].mean(axis=0)); types.append(wtype); names.append(f"{short}{int(w) + 1}")
+        out.update(marker_ij=np.array(ij, dtype=float).reshape(-1, 2), marker_type=np.array(types), marker_name=np.array(names))
     if days is None:
         true = pred = None
         got = np.zeros(0)

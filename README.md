@@ -113,6 +113,7 @@ Step 3 rolls out every deck of the set (a few minutes per deck on a GPU); see th
 | [07_extensions.md](docs/07_extensions.md) | 10-day and 3D models, fine-tuning on the fluvial set |
 | [08_reference.md](docs/08_reference.md) | user guide: every command, option, config key, file format and expected output |
 | [09_tutorial.md](docs/09_tutorial.md) | step by step on the demo data |
+| [technical_report.pdf](docs/technical_report.pdf) | technical report: details and additional tests not in the paper |
 
 There is no page 01: the numbering follows the workflow figure.
 
