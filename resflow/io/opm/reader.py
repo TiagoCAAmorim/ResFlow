@@ -37,7 +37,11 @@ def _s(a):
 
 
 def read_grid(stem):
-    """Grid and static cell data (active cells only, in OPM active-cell order)."""
+    """Grid and static cell data (active cells only, in OPM active-cell order).
+
+    ``nnc``: None, or the non-neighbour connections (faults, ...) as dict(cell1, cell2: 0-based global indices,
+    tran: OPM transmissibility, cP.rm3/day/bar).
+    """
     out = {}
     for kw in resfo.lazy_read(f"{stem}.EGRID"):
         name = kw.read_keyword().strip()
@@ -49,12 +53,18 @@ def read_grid(stem):
     init = {}
     for kw in resfo.lazy_read(f"{stem}.INIT"):
         name = kw.read_keyword().strip()
-        if name in ("PORV", "DEPTH", "PORO", "PERMX", "PERMY", "PERMZ", "NTG", "TRANX", "TRANY", "TRANZ"):
+        if name in ("PORV", "DEPTH", "PORO", "PERMX", "PERMY", "PERMZ", "NTG", "TRANX", "TRANY", "TRANZ", "TRANNNC"):
             init[name] = np.asarray(kw.read_array(), dtype=np.float64)
+    nnc = None
     if "NNC1" in out and out["NNC1"].size:
-        raise NotImplementedError("Non-neighbour connections (NNC) are not supported by the converter")
+        # EGRID NNC1/NNC2: 1-based global cell indices (i fastest); INIT TRANNNC: their transmissibilities, same order
+        if "TRANNNC" not in init or init["TRANNNC"].size != out["NNC1"].size:
+            raise ValueError("EGRID lists NNCs but INIT has no matching TRANNNC")
+        nnc = dict(cell1=out["NNC1"].astype(np.int64) - 1, cell2=out["NNC2"].astype(np.int64) - 1,
+                   tran=init.pop("TRANNNC"))
+    init.pop("TRANNNC", None)
     return dict(nx=nx, ny=ny, nz=nz, actnum=actnum, coord=out["COORD"].astype(np.float64),
-                zcorn=out["ZCORN"].astype(np.float64), init=init)
+                zcorn=out["ZCORN"].astype(np.float64), init=init, nnc=nnc)
 
 
 def read_restart(stem, keys=("PRESSURE", "SWAT", "SGAS", "RS")):

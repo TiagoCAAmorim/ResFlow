@@ -68,3 +68,11 @@ the OPM well totals, so this is a simulator difference. The IMEX-trained state m
 water volumes: on OPM data its imposed-mode rollouts can end at a shifted pressure level (detailed case: P MAE 2.4
 against 0.4 MPa on IMEX data; with the shift removed, R2 above 0.99). The rate mode, which predicts the well
 volumes itself, is not affected (P R2 at least 0.998 on the five test decks).
+
+## Non-neighbour connections
+
+Runs with NNCs (faults, e.g. a corner-point grid with a throw, or explicit `NNC` records) convert: `read_grid`
+returns them (EGRID `NNC1/NNC2`, INIT `TRANNNC`) and the static graph gets one extra edge per NNC, with
+transmissibility `TRANNNC` / 0.00852702, the distance between the two cell centres as edge distance, and the modified
+distance computed as for an I-face. An NNC between cells that are already neighbours is added to that edge (OPM
+folds such records into `TRANX/Y/Z` itself, so this is rare).

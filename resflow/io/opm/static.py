@@ -4,6 +4,11 @@ Same content as the IMEX converter: node features ``stat = [depth, pore volume, 
 KR table]``, undirected edges listed in both directions (the forward half sorted by cell then +I, +J, +K), edge
 transmissibility in md.m (OPM ``TRAN`` / 0.00852702), centre-to-face edge distance and the pore-volume /
 transmissibility modified distance of the IMEX converter (reference grid: 100, 100, 1 md and porosity 0.1).
+
+Non-neighbour connections (EGRID ``NNC1/NNC2`` + INIT ``TRANNNC``, e.g. across faults) become extra edges, sorted with
+the others by cell: transmissibility ``TRANNNC`` / 0.00852702, distance between the two cell centres, and a
+modified distance computed as for an I-face (half distances, reference transmissibility from the I-face geometry of
+the two cells). An NNC between two cells that are already neighbours is added to that edge's transmissibility.
 """
 import numpy as np
 import torch
@@ -110,9 +115,38 @@ def build_static(grid, kr_index=1):
         e_tran.append(tran)
         e_dist.append(d_orig)
         e_mod.append(d_mod)
+    nnc = grid.get("nnc")
+    if nnc is not None:
+        c1, c2, tn = nnc["cell1"], nnc["cell2"], nnc["tran"] / DARCY_METRIC
+        ok = act[c1] & act[c2]
+        c1, c2, tn = np.minimum(c1, c2)[ok], np.maximum(c1, c2)[ok], tn[ok]
+        existing = {(int(a), int(b)): (n, m) for n, f in enumerate(fwd) for m, (a, b) in enumerate(f.T)}
+        centre = corners.reshape(*corners.shape[:3], 8, 3).mean(axis=3).reshape(-1, 3)
+        _, g_plus = _half_geometry(corners, 0, True)
+        _, g_minus = _half_geometry(corners, 0, False)
+        g_plus, g_minus = g_plus.ravel(), g_minus.ravel()
+        rpv = np.ravel(ratio_pv)
+        new = []
+        for a, b, t in zip(c1, c2, tn):
+            key = (int(a), int(b))
+            if key in existing:                       # already a neighbour edge: add the NNC transmissibility
+                n, m = existing[key]
+                e_tran[n][m] += t
+                continue
+            new.append((a, b, t))
+        if new:
+            a, b, t = (np.array(v) for v in zip(*new))
+            d = np.linalg.norm(centre[a] - centre[b], axis=1)
+            t_ref = 1.0 / (1.0 / (REF_PERM[0] * g_plus[a]) + 1.0 / (REF_PERM[0] * g_minus[b]))
+            with np.errstate(divide="ignore"):
+                dm = 0.5 * d * (np.sqrt(rpv[a]) + np.sqrt(rpv[b])) / np.sqrt(t / t_ref)
+            fwd.append(np.stack([a, b]))
+            e_tran.append(t)
+            e_dist.append(d)
+            e_mod.append(dm)
     edge = np.concatenate(fwd, axis=1)
     tran, dist, dmod = np.concatenate(e_tran), np.concatenate(e_dist), np.concatenate(e_mod)
-    order = np.lexsort((edge[1], edge[0]))  # by first cell, then neighbour (+I < +J < +K)
+    order = np.lexsort((edge[1], edge[0]))  # by first cell, then neighbour (+I < +J < +K; NNCs by cell index)
     edge, tran, dist, dmod = edge[:, order], tran[order], dist[order], dmod[order]
     edge_a = np.stack([cell_of[edge[0]], cell_of[edge[1]]])
     edge_both = np.concatenate([edge_a, edge_a[::-1]], axis=1)
